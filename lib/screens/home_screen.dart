@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'water_tracker_screen.dart';
-
+import '../services/auth_service.dart';
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -30,56 +30,50 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadHomeData() async {
-    final prefs = await SharedPreferences.getInstance();
+  final prefs = await SharedPreferences.getInstance();
 
-    final today = DateTime.now();
+  // Get water intake from backend
+  int waterGlasses = 0;
 
-    final todayString = '${today.year}-${today.month}-${today.day}';
-
-    final savedWaterDate = prefs.getString('water_date');
-
-    int waterGlasses = 0;
-
-    if (savedWaterDate == todayString) {
-      waterGlasses = prefs.getInt('water_glasses') ?? 0;
-    }
-
-    final savedWorkouts = prefs.getStringList('workout_history') ?? [];
-
-    bool workoutCompleted = false;
-
-    for (final workout in savedWorkouts) {
-      final data = Map<String, dynamic>.from(jsonDecode(workout));
-
-      final dateString = data['date']?.toString();
-
-      if (dateString == null) {
-        continue;
-      }
-
-      final workoutDate = DateTime.tryParse(dateString);
-
-      if (workoutDate == null) {
-        continue;
-      }
-
-      if (workoutDate.year == today.year &&
-          workoutDate.month == today.month &&
-          workoutDate.day == today.day) {
-        workoutCompleted = true;
-        break;
-      }
-    }
-
-    if (!mounted) {
-      return;
-    }
-
-    setState(() {
-      _waterGlasses = waterGlasses;
-      _workoutCompletedToday = workoutCompleted;
-    });
+  try {
+    waterGlasses = await AuthService.getWaterIntake();
+  } catch (e) {
+    debugPrint('Failed to load water intake: $e');
   }
+
+  // Get workout history
+  final savedWorkouts = prefs.getStringList('workout_history') ?? [];
+
+  bool workoutCompleted = false;
+
+  final today = DateTime.now();
+
+  for (final workout in savedWorkouts) {
+    final data = Map<String, dynamic>.from(jsonDecode(workout));
+
+    final dateString = data['date']?.toString();
+
+    if (dateString == null) continue;
+
+    final workoutDate = DateTime.tryParse(dateString);
+
+    if (workoutDate == null) continue;
+
+    if (workoutDate.year == today.year &&
+        workoutDate.month == today.month &&
+        workoutDate.day == today.day) {
+      workoutCompleted = true;
+      break;
+    }
+  }
+
+  if (!mounted) return;
+
+  setState(() {
+    _waterGlasses = waterGlasses.clamp(0, 8);
+    _workoutCompletedToday = workoutCompleted;
+  });
+}
 
   Future<void> _openWaterTracker() async {
     await Navigator.push(

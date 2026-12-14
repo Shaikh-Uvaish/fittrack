@@ -1,7 +1,8 @@
+
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../services/auth_service.dart';
 
 class WaterTrackerScreen extends StatefulWidget {
   const WaterTrackerScreen({super.key});
@@ -12,6 +13,8 @@ class WaterTrackerScreen extends StatefulWidget {
 
 class _WaterTrackerScreenState extends State<WaterTrackerScreen> {
   int _glasses = 0;
+  bool _isLoading = true;
+  bool _isSaving = false;
 
   static const int _dailyGoal = 8;
 
@@ -27,63 +30,82 @@ class _WaterTrackerScreenState extends State<WaterTrackerScreen> {
   }
 
   Future<void> _loadWaterIntake() async {
-    final prefs = await SharedPreferences.getInstance();
+    try {
+      final glasses = await AuthService.getWaterIntake();
 
-    final savedDate = prefs.getString('water_date');
+      if (!mounted) return;
 
-    final today = DateTime.now();
-    final todayString = '${today.year}-${today.month}-${today.day}';
+      setState(() {
+        _glasses = glasses.clamp(0, _dailyGoal);
+        _isLoading = false;
+      });
+    } catch (e) {
+      debugPrint('Failed to load water intake: $e');
 
-    if (savedDate != todayString) {
-      await prefs.setInt('water_glasses', 0);
-      await prefs.setString('water_date', todayString);
+      if (!mounted) return;
+
+      setState(() {
+        _isLoading = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to load water intake')),
+      );
     }
-
-    if (!mounted) {
-      return;
-    }
-
-    setState(() {
-      _glasses = prefs.getInt('water_glasses') ?? 0;
-    });
   }
 
-  Future<void> _saveWaterIntake() async {
-    final prefs = await SharedPreferences.getInstance();
+  Future<void> _saveWaterIntake(int amount) async {
+    if (_isSaving) return;
 
-    final today = DateTime.now();
-    final todayString = '${today.year}-${today.month}-${today.day}';
+    setState(() {
+      _isSaving = true;
+    });
 
-    await prefs.setInt('water_glasses', _glasses);
-    await prefs.setString('water_date', todayString);
+    try {
+      await AuthService.updateWaterIntake(amount);
+    } catch (e) {
+      debugPrint('Failed to save water intake: $e');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to save water intake')),
+      );
+
+      await _loadWaterIntake();
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
+    }
+  }
+
+  void _updateWater(int amount) {
+    if (_isLoading || _isSaving) return;
+
+    final newAmount = amount.clamp(0, _dailyGoal);
+
+    if (newAmount == _glasses) return;
+
+    setState(() {
+      _glasses = newAmount;
+    });
+
+    _saveWaterIntake(newAmount);
   }
 
   void _addWater() {
-    if (_glasses < _dailyGoal) {
-      setState(() {
-        _glasses++;
-      });
-
-      _saveWaterIntake();
-    }
+    _updateWater(_glasses + 1);
   }
 
   void _removeWater() {
-    if (_glasses > 0) {
-      setState(() {
-        _glasses--;
-      });
-
-      _saveWaterIntake();
-    }
+    _updateWater(_glasses - 1);
   }
 
   void _setWaterAmount(int amount) {
-    setState(() {
-      _glasses = amount;
-    });
-
-    _saveWaterIntake();
+    _updateWater(amount);
   }
 
   @override
@@ -94,39 +116,31 @@ class _WaterTrackerScreenState extends State<WaterTrackerScreen> {
     return Scaffold(
       backgroundColor: cream,
       body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 30),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeader(),
-
-              const SizedBox(height: 24),
-
-              _buildIntro(),
-
-              const SizedBox(height: 22),
-
-              _buildProgressCard(
-                progress: progress,
-                goalCompleted: goalCompleted,
+        child: _isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 30),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildHeader(),
+                    const SizedBox(height: 24),
+                    _buildIntro(),
+                    const SizedBox(height: 22),
+                    _buildProgressCard(
+                      progress: progress,
+                      goalCompleted: goalCompleted,
+                    ),
+                    const SizedBox(height: 20),
+                    _buildGlassSelector(),
+                    const SizedBox(height: 20),
+                    _buildControls(),
+                    const SizedBox(height: 20),
+                    _buildHydrationTip(),
+                  ],
+                ),
               ),
-
-              const SizedBox(height: 20),
-
-              _buildGlassSelector(),
-
-              const SizedBox(height: 20),
-
-              _buildControls(),
-
-              const SizedBox(height: 20),
-
-              _buildHydrationTip(),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -229,15 +243,13 @@ class _WaterTrackerScreenState extends State<WaterTrackerScreen> {
                           value: animatedProgress,
                           strokeWidth: 14,
                           backgroundColor: orange.withValues(alpha: 0.45),
-                          valueColor: const AlwaysStoppedAnimation<Color>(
-                            coral,
-                          ),
+                          valueColor:
+                              const AlwaysStoppedAnimation<Color>(coral),
                           strokeCap: StrokeCap.round,
                         );
                       },
                     ),
                   ),
-
                   Container(
                     height: 145,
                     width: 145,
@@ -286,9 +298,7 @@ class _WaterTrackerScreenState extends State<WaterTrackerScreen> {
                   ),
                 ],
               ),
-
               const SizedBox(height: 20),
-
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 300),
                 child: Text(
@@ -332,7 +342,6 @@ class _WaterTrackerScreenState extends State<WaterTrackerScreen> {
             style: TextStyle(fontSize: 13, color: Color(0xFF71666A)),
           ),
           const SizedBox(height: 18),
-
           Wrap(
             spacing: 10,
             runSpacing: 10,

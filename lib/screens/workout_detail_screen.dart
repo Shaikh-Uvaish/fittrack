@@ -1,9 +1,11 @@
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
 
 class WorkoutDetailScreen extends StatefulWidget {
   final String workoutName;
@@ -30,42 +32,33 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
   static const Color cream = Color(0xFFFFF0BE);
 
   Timer? _timer;
-
   int _remainingSeconds = 0;
   int _totalSeconds = 0;
 
   bool _isRunning = false;
   bool _isCompleted = false;
+  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-
     _totalSeconds = _convertDurationToSeconds(widget.duration);
-
     _remainingSeconds = _totalSeconds;
   }
 
   int _convertDurationToSeconds(String duration) {
     final minutes = int.tryParse(duration.split(' ').first) ?? 0;
-
     return minutes * 60;
   }
 
   void _startWorkout() {
-    if (_isRunning || _isCompleted) {
-      return;
-    }
+    if (_isRunning || _isCompleted) return;
 
-    setState(() {
-      _isRunning = true;
-    });
+    setState(() => _isRunning = true);
 
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_remainingSeconds > 0) {
-        setState(() {
-          _remainingSeconds--;
-        });
+        setState(() => _remainingSeconds--);
       } else {
         _completeWorkout();
       }
@@ -73,21 +66,14 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
   }
 
   void _pauseWorkout() {
-    if (!_isRunning || _isCompleted) {
-      return;
-    }
+    if (!_isRunning || _isCompleted) return;
 
     _timer?.cancel();
-
-    setState(() {
-      _isRunning = false;
-    });
+    setState(() => _isRunning = false);
   }
 
   Future<void> _saveWorkout() async {
     final prefs = await SharedPreferences.getInstance();
-
-    final savedWorkouts = prefs.getStringList('workout_history') ?? [];
 
     final workout = {
       'name': widget.workoutName,
@@ -96,29 +82,70 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
       'date': DateTime.now().toIso8601String(),
     };
 
-    savedWorkouts.add(jsonEncode(workout));
+    final savedWorkouts =
+        prefs.getStringList('workout_history') ?? [];
 
+    savedWorkouts.add(jsonEncode(workout));
     await prefs.setStringList('workout_history', savedWorkouts);
+
+    final token = prefs.getString('token');
+
+    if (token == null) {
+      throw Exception('Please login again.');
+    }
+
+    final response = await http.post(
+      Uri.parse('http://10.0.2.2:5000/api/workouts'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'workoutName': widget.workoutName,
+        'duration': _totalSeconds ~/ 60,
+        'calories': widget.calories,
+        'date': DateTime.now().toIso8601String(),
+      }),
+    );
+
+    if (response.statusCode != 201) {
+      throw Exception('Failed to save workout to server.');
+    }
   }
 
   Future<void> _completeWorkout() async {
-    if (_isCompleted) {
-      return;
-    }
+    if (_isCompleted || _isSaving) return;
 
     _timer?.cancel();
 
-    await _saveWorkout();
-
-    if (!mounted) {
-      return;
-    }
-
     setState(() {
-      _remainingSeconds = 0;
       _isRunning = false;
-      _isCompleted = true;
+      _isSaving = true;
     });
+
+    try {
+      await _saveWorkout();
+
+      if (!mounted) return;
+
+      setState(() {
+        _remainingSeconds = 0;
+        _isCompleted = true;
+        _isSaving = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Workout saved successfully!')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() => _isSaving = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Workout save failed: $error')),
+      );
+    }
   }
 
   String _formatTime() {
@@ -150,32 +177,27 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
           child: Column(
             children: [
               _buildHeader(),
-
               const SizedBox(height: 24),
-
               _buildWorkoutIntro(),
-
               const SizedBox(height: 28),
-
               _buildTimerCard(progress),
-
               const SizedBox(height: 22),
-
               _buildWorkoutStats(),
-
               const SizedBox(height: 26),
-
               _buildActionButton(),
-
               const SizedBox(height: 12),
-
               if (!_isCompleted)
                 Text(
-                  _isRunning
-                      ? 'Keep going — you are doing great!'
-                      : 'Take a deep breath and get ready.',
+                  _isSaving
+                      ? 'Saving your workout...'
+                      : _isRunning
+                          ? 'Keep going — you are doing great!'
+                          : 'Take a deep breath and get ready.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: Colors.brown.shade500),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Colors.brown.shade500,
+                  ),
                 ),
             ],
           ),
@@ -189,13 +211,9 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
       children: [
         _buildGlassButton(
           icon: Icons.arrow_back_rounded,
-          onTap: () {
-            Navigator.pop(context);
-          },
+          onTap: () => Navigator.pop(context),
         ),
-
         const SizedBox(width: 14),
-
         Expanded(
           child: Text(
             'Workout Session',
@@ -206,7 +224,6 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
             ),
           ),
         ),
-
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
@@ -241,24 +258,16 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
               ),
             ],
           ),
-          child: Icon(
-  widget.workoutIcon,
-  color: Colors.white,
-  size: 36,
-)
-    .animate(
-      onPlay: (controller) => controller.repeat(reverse: true),
-    )
-    .scale(
-      begin: const Offset(0.94, 0.94),
-      end: const Offset(1.06, 1.06),
-      duration: 900.ms,
-      curve: Curves.easeInOut,
-    ),
+          child: Icon(widget.workoutIcon, color: Colors.white, size: 36)
+              .animate(onPlay: (controller) => controller.repeat(reverse: true))
+              .scale(
+                begin: const Offset(0.94, 0.94),
+                end: const Offset(1.06, 1.06),
+                duration: 900.ms,
+                curve: Curves.easeInOut,
+              ),
         ),
-
         const SizedBox(height: 16),
-
         Text(
           widget.workoutName,
           textAlign: TextAlign.center,
@@ -269,9 +278,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
             letterSpacing: -0.5,
           ),
         ),
-
         const SizedBox(height: 5),
-
         Text(
           '${widget.duration} • ${widget.calories} kcal',
           style: TextStyle(fontSize: 14, color: Colors.brown.shade600),
@@ -316,8 +323,8 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                 _isCompleted
                     ? 'SESSION COMPLETE'
                     : _isRunning
-                    ? 'WORKOUT IN PROGRESS'
-                    : 'READY TO GO',
+                        ? 'WORKOUT IN PROGRESS'
+                        : 'READY TO GO',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
@@ -325,9 +332,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                   color: coral,
                 ),
               ),
-
               const SizedBox(height: 22),
-
               SizedBox(
                 height: 210,
                 width: 210,
@@ -341,10 +346,10 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                         value: progress,
                         strokeWidth: 12,
                         backgroundColor: Colors.brown.withValues(alpha: 0.07),
-                        valueColor: const AlwaysStoppedAnimation<Color>(coral),
+                        valueColor:
+                            const AlwaysStoppedAnimation<Color>(coral),
                       ),
                     ),
-
                     Container(
                       height: 158,
                       width: 158,
@@ -375,7 +380,6 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                               ),
                             ),
                           ),
-
                           if (!_isCompleted) ...[
                             const SizedBox(height: 2),
                             Text(
@@ -392,15 +396,13 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                   ],
                 ),
               ),
-
               const SizedBox(height: 18),
-
               Text(
                 _isCompleted
                     ? 'Great job! You completed your workout.'
                     : _isRunning
-                    ? 'Stay focused and keep moving.'
-                    : 'Ready when you are.',
+                        ? 'Stay focused and keep moving.'
+                        : 'Ready when you are.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 14, color: Colors.brown.shade600),
               ),
@@ -421,9 +423,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
             value: widget.duration,
           ),
         ),
-
         const SizedBox(width: 12),
-
         Expanded(
           child: _buildInfoCard(
             icon: Icons.local_fire_department_rounded,
@@ -462,9 +462,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                 ),
                 child: Icon(icon, size: 20, color: coral),
               ),
-
               const SizedBox(width: 10),
-
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -476,9 +474,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                         color: Colors.brown.shade500,
                       ),
                     ),
-
                     const SizedBox(height: 3),
-
                     Text(
                       value,
                       style: TextStyle(
@@ -503,9 +499,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
         width: double.infinity,
         height: 60,
         child: ElevatedButton.icon(
-          onPressed: () {
-            Navigator.pop(context);
-          },
+          onPressed: () => Navigator.pop(context),
           icon: const Icon(Icons.check_rounded),
           label: const Text('Done'),
           style: ElevatedButton.styleFrom(
@@ -530,16 +524,30 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
           child: SizedBox(
             height: 60,
             child: ElevatedButton.icon(
-              onPressed: _isRunning ? _pauseWorkout : _startWorkout,
-              icon: Icon(
-                _isRunning ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              ),
+              onPressed: _isSaving
+                  ? null
+                  : _isRunning
+                      ? _pauseWorkout
+                      : _startWorkout,
+              icon: _isSaving
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      _isRunning
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                    ),
               label: Text(
-                _isRunning
-                    ? 'Pause'
-                    : _remainingSeconds == _totalSeconds
-                    ? 'Start Workout'
-                    : 'Resume',
+                _isSaving
+                    ? 'Saving...'
+                    : _isRunning
+                        ? 'Pause'
+                        : _remainingSeconds == _totalSeconds
+                            ? 'Start Workout'
+                            : 'Resume',
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: coral,
@@ -556,10 +564,8 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
             ),
           ),
         ),
-
         if (_isRunning) ...[
           const SizedBox(width: 12),
-
           Container(
             height: 60,
             width: 60,
@@ -569,7 +575,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
               border: Border.all(color: Colors.white.withValues(alpha: 0.85)),
             ),
             child: IconButton(
-              onPressed: _completeWorkout,
+              onPressed: _isSaving ? null : _completeWorkout,
               icon: Icon(Icons.check_rounded, color: Colors.brown.shade800),
               tooltip: 'Complete workout',
             ),

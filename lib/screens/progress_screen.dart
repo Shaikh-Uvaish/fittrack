@@ -1,8 +1,6 @@
-import 'dart:convert';
 import 'dart:ui';
-
+import '../services/auth_service.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class ProgressScreen extends StatefulWidget {
   const ProgressScreen({super.key});
@@ -28,42 +26,51 @@ class _ProgressScreenState extends State<ProgressScreen> {
   @override
   void initState() {
     super.initState();
-    _loadWorkoutHistory();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    await _loadWorkoutHistory();
+    await _loadProgress();
+  }
+
+  Future<void> _loadProgress() async {
+    try {
+      final response = await AuthService.getProgress();
+
+      if (!mounted) return;
+
+      setState(() {
+        _totalCalories = (response['totalCalories'] as num?)?.toInt() ?? 0;
+        _totalMinutes = (response['totalDuration'] as num?)?.toInt() ?? 0;
+        _currentStreak = (response['currentStreak'] as num?)?.toInt() ?? 0;
+      });
+    } catch (e) {
+      debugPrint('Failed to load progress: $e');
+    }
   }
 
   Future<void> _loadWorkoutHistory() async {
-    final prefs = await SharedPreferences.getInstance();
+    try {
+      final workouts = await AuthService.getWorkouts();
 
-    final savedWorkouts = prefs.getStringList('workout_history') ?? [];
+      if (!mounted) return;
 
-    final workouts = savedWorkouts
-        .map((workout) => Map<String, dynamic>.from(jsonDecode(workout)))
-        .toList();
+      setState(() {
+        _workouts = workouts.map((workout) {
+          return {
+            'name': workout['workoutName'] ?? 'Workout',
+            'duration': '${workout['duration'] ?? 0} min',
+            'calories': workout['calories'] ?? 0,
+            'date': workout['date'],
+          };
+        }).toList();
 
-    int calories = 0;
-    int minutes = 0;
-
-    for (final workout in workouts) {
-      calories += (workout['calories'] as num?)?.toInt() ?? 0;
-
-      final duration = workout['duration']?.toString() ?? '0 min';
-
-      final workoutMinutes = int.tryParse(duration.split(' ').first) ?? 0;
-
-      minutes += workoutMinutes;
+        _calculateStreak();
+      });
+    } catch (e) {
+      debugPrint('Failed to load workout history: $e');
     }
-
-    if (!mounted) {
-      return;
-    }
-
-    setState(() {
-      _workouts = workouts;
-      _totalCalories = calories;
-      _totalMinutes = minutes;
-
-      _calculateStreak();
-    });
   }
 
   String _formatWorkoutTime() {
@@ -171,7 +178,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
         child: RefreshIndicator(
           color: coral,
           backgroundColor: Colors.white,
-          onRefresh: _loadWorkoutHistory,
+          onRefresh: _loadData,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(
               parent: BouncingScrollPhysics(),
@@ -278,10 +285,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
             ),
           ),
         ),
-        _buildGlassButton(
-          icon: Icons.refresh_rounded,
-          onTap: _loadWorkoutHistory,
-        ),
+        _buildGlassButton(icon: Icons.refresh_rounded, onTap: _loadData),
       ],
     );
   }
