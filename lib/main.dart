@@ -1,5 +1,4 @@
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'screens/login_screen.dart';
 import 'screens/register_screen.dart';
 import 'firebase_options.dart';
@@ -10,7 +9,7 @@ import 'screens/workout_screen.dart';
 import 'screens/progress_screen.dart';
 import 'screens/profile_screen.dart';
 import 'theme/app_theme.dart';
-
+import 'package:shared_preferences/shared_preferences.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -33,6 +32,7 @@ class FitTrackApp extends StatelessWidget {
   }
 }
 
+
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
@@ -42,46 +42,73 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   bool showRegister = false;
+  bool isLoading = true;
+  bool isLoggedIn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkLogin();
+  }
+
+  Future<void> _checkLogin() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    if (!mounted) return;
+
+    setState(() {
+      isLoggedIn = prefs.getString('token') != null;
+      isLoading = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
-        }
+    if (isLoading) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
 
-        if (snapshot.hasData) {
-          return const MainScreen();
-        }
+    if (isLoggedIn) {
+  return MainScreen(
+    onLogout: () {
+      setState(() {
+        isLoggedIn = false;
+      });
+    },
+  );
+}
 
-        if (showRegister) {
-          return RegisterScreen(
-            onLogin: () {
-              setState(() {
-                showRegister = false;
-              });
-            },
-          );
-        }
+    if (showRegister) {
+      return RegisterScreen(
+        onLogin: () {
+          setState(() {
+            showRegister = false;
+          });
+        },
+      );
+    }
 
-        return LoginScreen(
-          onRegister: () {
-            setState(() {
-              showRegister = true;
-            });
-          },
-        );
+    return LoginScreen(
+      onRegister: () {
+        setState(() {
+          showRegister = true;
+        });
+      },
+      onLoginSuccess: () {
+        setState(() {
+          isLoggedIn = true;
+        });
       },
     );
   }
 }
 
 class MainScreen extends StatefulWidget {
-  const MainScreen({super.key});
+  final VoidCallback onLogout;
+
+  const MainScreen({super.key, required this.onLogout});
 
   @override
   State<MainScreen> createState() => _MainScreenState();
@@ -91,12 +118,12 @@ class _MainScreenState extends State<MainScreen> {
   int _currentIndex = 0;
   int _previousIndex = 0;
 
-  final List<Widget> _screens = const [
-    HomeScreen(),
-    WorkoutScreen(),
-    ProgressScreen(),
-    ProfileScreen(),
-  ];
+  late final List<Widget> _screens = [
+  const HomeScreen(),
+  const WorkoutScreen(),
+  const ProgressScreen(),
+  ProfileScreen(onLogout: widget.onLogout),
+];
 
   static const Color coral = Color(0xFFFF9A86);
   static const Color peach = Color(0xFFFFB399);

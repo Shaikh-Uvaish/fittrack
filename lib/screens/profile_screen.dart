@@ -2,12 +2,13 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-
+import '../services/auth_service.dart';
 import 'edit_profile_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  final VoidCallback onLogout;
+
+  const ProfileScreen({super.key, required this.onLogout});
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -18,6 +19,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   static const Color peach = Color(0xFFFFB399);
   static const Color orange = Color(0xFFFFD6A6);
   static const Color cream = Color(0xFFFFF0BE);
+  String userName = 'Fitness User';
+  String userEmail = '';
 
   int age = 22;
   double height = 170;
@@ -61,15 +64,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _loadProfile() async {
     final prefs = await SharedPreferences.getInstance();
 
-    if (!mounted) {
-      return;
-    }
+    try {
+      final profile = await AuthService.getProfile();
 
-    setState(() {
-      age = prefs.getInt('age') ?? 22;
-      height = prefs.getDouble('height') ?? 170;
-      weight = prefs.getDouble('weight') ?? 65;
-    });
+      if (!mounted) return;
+
+      setState(() {
+        userName = profile['name']?.toString() ?? 'Fitness User';
+        userEmail = profile['email']?.toString() ?? '';
+
+        age = prefs.getInt('age') ?? 22;
+        height = prefs.getDouble('height') ?? 170;
+        weight = prefs.getDouble('weight') ?? 65;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        age = prefs.getInt('age') ?? 22;
+        height = prefs.getDouble('height') ?? 170;
+        weight = prefs.getDouble('weight') ?? 65;
+      });
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not load profile: $e')));
+    }
   }
 
   Future<void> _editProfile() async {
@@ -201,7 +221,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 height: 52,
                 child: OutlinedButton.icon(
                   onPressed: () async {
-                    await FirebaseAuth.instance.signOut();
+                    await AuthService.logout();
+
+                    if (!mounted) return;
+
+                    widget.onLogout();
                   },
                   icon: const Icon(Icons.logout_rounded),
                   label: const Text(
@@ -297,14 +321,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
           const SizedBox(height: 18),
 
-          const Text(
-            'Fitness User',
-            style: TextStyle(
+          Text(
+            userName,
+            style: const TextStyle(
               fontSize: 25,
               fontWeight: FontWeight.w800,
               color: Colors.white,
             ),
           ),
+
+          if (userEmail.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(
+              userEmail,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.9),
+                fontSize: 13,
+              ),
+            ),
+          ],
 
           const SizedBox(height: 6),
 

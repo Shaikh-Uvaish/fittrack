@@ -1,10 +1,16 @@
-import 'package:firebase_auth/firebase_auth.dart';
+
 import 'package:flutter/material.dart';
+import '../services/auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
   final VoidCallback onRegister;
+  final VoidCallback onLoginSuccess;
 
-  const LoginScreen({super.key, required this.onRegister});
+  const LoginScreen({
+    super.key,
+    required this.onRegister,
+    required this.onLoginSuccess,
+  });
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -33,46 +39,27 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    setState(() {
-      _isLoading = true;
-    });
+    setState(() => _isLoading = true);
 
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
+      await AuthService.login(email, password);
 
       if (!mounted) return;
-
-      _showMessage('Login successful!');
-    } on FirebaseAuthException catch (e) {
-      String message = 'Login failed. Please try again.';
-
-      if (e.code == 'user-not-found') {
-        message = 'No account found with this email.';
-      } else if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
-        message = 'Incorrect email or password.';
-      } else if (e.code == 'invalid-email') {
-        message = 'Please enter a valid email address.';
-      }
-
-      _showMessage(message);
-    } catch (_) {
-      _showMessage('Something went wrong. Please try again.');
+      widget.onLoginSuccess();
+    } catch (e) {
+      if (!mounted) return;
+      _showMessage(e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+        setState(() => _isLoading = false);
       }
     }
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 
   @override
@@ -102,16 +89,12 @@ class _LoginScreenState extends State<LoginScreen> {
                     size: 40,
                   ),
                 ),
-
                 const SizedBox(height: 24),
-
                 const Text(
                   'Welcome Back',
                   style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold),
                 ),
-
                 const SizedBox(height: 8),
-
                 Text(
                   'Sign in to continue your FitTrack journey',
                   textAlign: TextAlign.center,
@@ -120,9 +103,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     fontSize: 15,
                   ),
                 ),
-
                 const SizedBox(height: 36),
-
                 TextField(
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
@@ -137,9 +118,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                 ),
-
                 const SizedBox(height: 16),
-
                 TextField(
                   controller: _passwordController,
                   obscureText: _obscurePassword,
@@ -166,9 +145,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                 ),
-
                 const SizedBox(height: 24),
-
                 SizedBox(
                   width: double.infinity,
                   height: 56,
@@ -199,9 +176,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                   ),
                 ),
-
                 const SizedBox(height: 24),
-
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
