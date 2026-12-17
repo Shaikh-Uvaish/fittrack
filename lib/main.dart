@@ -1,7 +1,6 @@
-import 'package:firebase_core/firebase_core.dart';
 import 'screens/login_screen.dart';
 import 'screens/register_screen.dart';
-import 'firebase_options.dart';
+
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
@@ -12,8 +11,6 @@ import 'theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   runApp(const FitTrackApp());
 }
